@@ -1,0 +1,23 @@
+db:
+  host: localhost
+  port: 27017
+  name: ir_search
+  collection: documents
+
+logic:
+  delay: 0.5
+  concurrency: 15
+  user_agent: "IRSearchBot/1.0 (university project; information retrieval course)"
+
+sources:
+  - name: semantic_scholar
+    sitemap_url: "https://www.semanticscholar.org/sitemap_paper_index.xml"
+    max_docs: 25000
+  - name: arxiv
+    list_base: "https://arxiv.org/list"
+    categories:
+      - "cs.AI"
+      - "cs.LG"
+      - "cs.CL"
+      - "cs.CV"
+    max_docs: 21000

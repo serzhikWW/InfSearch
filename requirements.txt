@@ -1,0 +1,10 @@
+httpx[http2]
+pymongo
+beautifulsoup4
+lxml
+tqdm
+fastapi
+uvicorn
+jinja2
+matplotlib
+pyyaml

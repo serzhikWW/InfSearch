@@ -1,0 +1,7 @@
+Documents:          45435
+Total tokens:       19712078
+Unique tokens:      304345
+Average token len:  5.88758
+Total input:        148022 KB
+Time:               18.3628 sec
+Speed:              8061.03 KB/sec

@@ -1,0 +1,4 @@
+Files:              45435
+Total stems:        19711862
+Unique stems:       271426
+Average stem len:   4.97

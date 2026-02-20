@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.env
+venv/
+.venv/
+.idea/
+
+# C++ binaries and objects
+cpp/tokenizer
+cpp/stemmer
+cpp/indexer
+cpp/search
+cpp/*.o
+cpp/*.dSYM/
+
+# Large generated data
+data/tokenized/tokens/
+data/stemmed/stemmed/
+data/raw/
+
+extract/
+
+# IDE / OS
+.cursor/
+.DS_Store
+*.swp
+
