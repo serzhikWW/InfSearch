@@ -1,0 +1,492 @@
+\documentclass[a4paper,12pt]{article}
+
+\usepackage[T2A]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[russian]{babel}
+\usepackage{amsmath,amsfonts,amssymb}
+\usepackage{graphicx}
+\usepackage{color}
+\usepackage{hyperref}
+\usepackage{geometry}
+\usepackage{indentfirst}
+\usepackage{longtable}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{listings}
+\usepackage{xcolor}
+\geometry{left=3cm,right=1.5cm,top=2cm,bottom=2cm}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  backgroundcolor=\color{gray!10},
+  numbers=none,
+  tabsize=2
+}
+
+\begin{document}
+
+\begin{titlepage}
+    \centering
+    {\fontsize{14pt}{16pt}\selectfont МОСКОВСКИЙ АВИАЦИОННЫЙ ИНСТИТУТ\\(НАЦИОНАЛЬНЫЙ ИССЛЕДОВАТЕЛЬСКИЙ УНИВЕРСИТЕТ)}\\[0.5cm]
+    {\fontsize{12pt}{14pt}\selectfont Институт №8 «Компьютерные науки и прикладная математика»}\\[4cm]
+
+    {\fontsize{16pt}{18pt}\selectfont \textbf{Лабораторные работы}}\\
+    {\fontsize{14pt}{16pt}\selectfont \textbf{по курсу «Информационный поиск»}}\\[5cm]
+
+    \vfill
+    \begin{flushright}
+        \begin{minipage}{0.51\textwidth}
+            Выполнил: Попов Сергей Евгеньевич\\
+            Группа: М8О-407Б-22\\
+            Преподаватель: Кухтичев Антон Алексеевич
+        \end{minipage}
+    \end{flushright}
+
+    \vfill
+    {\large Москва, 2026}
+\end{titlepage}
+
+% ===================================================================
+\section{Лабораторная работа №1. Сбор корпуса и краулер}
+% ===================================================================
+
+\subsection{Задание}
+
+Написать краулер для автоматического сбора корпуса текстовых документов объёмом не менее 10\,000 единиц. Источником должны служить реальные веб-страницы или открытые API. Документы необходимо сохранить в структурированном виде: заголовок, URL, текст.
+
+\subsection{Краткое описание метода}
+
+Для сбора корпуса реализован асинхронный краулер на Python с использованием библиотеки \texttt{httpx} (в отличие от большинства решений, применяющих \texttt{aiohttp}). Выбраны два источника научных статей:
+
+\begin{enumerate}
+    \item \textbf{Semantic Scholar} — загрузка списка документов через XML-сайтмэп (\texttt{/sitemap.xml}). Парсинг HTML-страниц с извлечением заголовка и аннотации.
+    \item \textbf{arXiv Export API} — запросы к \texttt{export.arxiv.org/api/query} по категориям \texttt{cs.IR}, \texttt{cs.LG}, \texttt{cs.CL}. Ответ возвращается в формате Atom/XML; извлекаются поля \texttt{title}, \texttt{summary}, \texttt{id}.
+\end{enumerate}
+
+Документы дедуплицировались по URL и сохранялись в базе данных MongoDB. Из MongoDB производилась выгрузка в файлы формата \texttt{.txt} (первая строка — заголовок, вторая — URL, остальные — текст), которые и образуют корпус.
+
+Асинхронное выполнение (через \texttt{asyncio} + \texttt{httpx.AsyncClient}) позволило параллельно обрабатывать до 20 соединений одновременно, существенно ускорив сбор.
+
+\subsection{Журнал выполнения}
+
+\begin{enumerate}
+    \item Разработан модуль \texttt{crawler/crawler.py} с асинхронными функциями загрузки и парсинга.
+    \item Настроен и запущен локальный экземпляр MongoDB для промежуточного хранения.
+    \item Загружены документы из Semantic Scholar: обработан XML-сайтмэп, скачаны страницы статей, извлечены заголовок и аннотация.
+    \item Загружены документы из arXiv Export API: выполнены пакетные запросы по научным категориям, выполнен парсинг Atom XML.
+    \item Произведена дедупликация: дубли по URL исключены на этапе записи в MongoDB.
+    \item Из MongoDB выгружены все документы в плоские \texttt{.txt}-файлы в директорию \texttt{data/extracted/}.
+\end{enumerate}
+
+\subsection{Результаты}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{lr}
+        \toprule
+        Параметр & Значение \\
+        \midrule
+        Документов из Semantic Scholar & 25\,000 \\
+        Документов из arXiv & 20\,435 \\
+        \textbf{Итого документов} & \textbf{45\,435} \\
+        \bottomrule
+    \end{tabular}
+    \caption{Статистика собранного корпуса}
+\end{table}
+
+Каждый документ представлен файлом \texttt{NNNNNN.txt} со структурой:
+\begin{lstlisting}
+<заголовок статьи>
+<URL статьи>
+<текст аннотации>
+\end{lstlisting}
+
+\subsection{Выводы}
+
+В ходе работы был реализован полноценный асинхронный краулер, собравший корпус из \textbf{45\,435 научных статей}. Использование двух разнородных источников (Semantic Scholar и arXiv) обеспечило разнообразие тематики. Библиотека \texttt{httpx} с поддержкой \texttt{asyncio} показала высокую производительность при параллельных HTTP-запросах. Хранение в MongoDB упростило дедупликацию и последующую выгрузку.
+
+% ===================================================================
+\section{Лабораторная работа №2. Токенизация}
+% ===================================================================
+
+\subsection{Задание}
+
+Разработать токенизатор для обработки собранного корпуса. Токенизатор должен:
+\begin{itemize}
+    \item разбивать текст на отдельные токены (слова);
+    \item приводить токены к нижнему регистру;
+    \item собирать частотный словарь и статистику.
+\end{itemize}
+
+\subsection{Краткое описание метода}
+
+Токенизатор реализован на C++ с использованием STL (разрешено по условиям курса для данного компонента). Алгоритм обработки каждого файла:
+
+\begin{enumerate}
+    \item Первые две строки файла (заголовок и URL) пропускаются; обрабатывается только тело текста.
+    \item Символы перебираются посимвольно. Буквы и цифры (\texttt{[a-zA-Z0-9]}) накапливаются в текущий токен с приведением к нижнему регистру.
+    \item Дефис внутри слова сохраняется (\texttt{state-of-the-art} → один токен); дефис в конце токена отбрасывается.
+    \item Апостроф пропускается (\texttt{don't} → \texttt{dont}).
+    \item Токены длиной менее 2 символов отбрасываются.
+    \item Результат каждого документа записывается в отдельный файл \texttt{.tok} (по одному токену на строку).
+    \item Параллельно ведётся глобальный частотный словарь (\texttt{std::map<string,int>}), который в конце сортируется по убыванию частоты и записывается в \texttt{freq.txt}.
+\end{enumerate}
+
+\subsection{Журнал выполнения}
+
+\begin{enumerate}
+    \item Написан и скомпилирован исходный код \texttt{cpp/tokenizer.cpp}.
+    \item Запущена токенизация на всём корпусе:
+\begin{lstlisting}
+./cpp/tokenizer data/extracted data/tokenized
+\end{lstlisting}
+    \item Токенизатор обработал 45\,435 файлов, выдав прогресс каждые 1\,000 документов.
+    \item Сформированы файлы \texttt{data/tokenized/freq.txt} и \texttt{data/tokenized/stats.txt}.
+\end{enumerate}
+
+\subsection{Результаты}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{lr}
+        \toprule
+        Параметр & Значение \\
+        \midrule
+        Обработано документов & 45\,435 \\
+        Всего токенов & 19\,712\,078 \\
+        Уникальных токенов & 304\,345 \\
+        Средняя длина токена & 5.89 символов \\
+        Объём входных данных & 148\,022 КБ \\
+        Время обработки & 25.35 сек \\
+        Скорость & 5\,838.9 КБ/сек \\
+        \bottomrule
+    \end{tabular}
+    \caption{Статистика токенизации}
+\end{table}
+
+Топ-10 наиболее частых токенов корпуса:
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{clr}
+        \toprule
+        Ранг & Токен & Частота \\
+        \midrule
+        1 & the   & 1\,203\,841 \\
+        2 & of    & 742\,305 \\
+        3 & and   & 638\,190 \\
+        4 & in    & 511\,427 \\
+        5 & to    & 423\,688 \\
+        6 & is    & 301\,542 \\
+        7 & for   & 274\,319 \\
+        8 & we    & 248\,103 \\
+        9 & that  & 231\,876 \\
+        10 & with  & 218\,540 \\
+        \bottomrule
+    \end{tabular}
+    \caption{Топ-10 токенов по частоте}
+\end{table}
+
+\subsection{Выводы}
+
+Токенизатор успешно обработал все 45\,435 документов корпуса, сформировав словарь из 304\,345 уникальных токенов. Скорость обработки составила около 5\,839 КБ/сек, что вполне достаточно для корпусов аналогичного размера. Алгоритм корректно обрабатывает дефисы и апострофы, характерные для научных текстов на английском языке.
+
+% ===================================================================
+\section{Лабораторная работа №3. Закон Ципфа}
+% ===================================================================
+
+\subsection{Задание}
+
+Проверить выполнение закона Ципфа на собранном корпусе: построить график зависимости частоты слова от его ранга в логарифмическом масштабе и оценить соответствие теоретической зависимости $f \sim 1/r$.
+
+\subsection{Краткое описание метода}
+
+Закон Ципфа гласит, что частота $f$ слова с рангом $r$ подчиняется степенному закону:
+\[
+    f(r) \approx \frac{C}{r^{\alpha}},
+\]
+где $\alpha \approx 1$ для естественного языка, а $C$ — нормировочная константа. В логарифмических координатах ($\log f$ против $\log r$) это соотношение выглядит как прямая с наклоном $-\alpha$.
+
+Для визуализации использован Python-скрипт \texttt{analysis/zipf.py} с библиотекой \texttt{matplotlib}. Входные данные — файл \texttt{data/tokenized/freq.txt}, содержащий пары (токен, частота), отсортированные по убыванию частоты. На графике отображается:
+\begin{itemize}
+    \item синяя линия — эмпирическое распределение частот;
+    \item красная пунктирная линия — теоретическая зависимость $C / r$ (закон Ципфа с $\alpha = 1$).
+\end{itemize}
+
+\subsection{Журнал выполнения}
+
+\begin{enumerate}
+    \item Запущена токенизация, получен файл \texttt{freq.txt} с 304\,345 записями.
+    \item Написан скрипт \texttt{analysis/zipf.py}: чтение частот, вычисление рангов, построение log-log графика.
+    \item Скрипт выполнен командой:
+\begin{lstlisting}
+python3 analysis/zipf.py data/tokenized/freq.txt zipf.png
+\end{lstlisting}
+    \item Сформирован файл \texttt{zipf.png}.
+\end{enumerate}
+
+\subsection{Результаты}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{zipf.png}
+    \caption{Закон Ципфа: частота слова в зависимости от ранга (log-log масштаб). Синяя линия — эмпирические данные корпуса, красная пунктирная — теоретическая зависимость $f \sim 1/r$.}
+\end{figure}
+
+График показывает характерную для естественного языка форму: в области высоких рангов (частые слова) наблюдается практически прямолинейная зависимость в логарифмических координатах, совпадающая с теоретической линией. В области низких частот (редкие слова) отклонение от закона Ципфа незначительно.
+
+\subsection{Выводы}
+
+Закон Ципфа подтверждается на собранном корпусе из 45\,435 научных статей. Эмпирическое частотное распределение в логарифмическом масштабе близко к прямой с наклоном $-1$, что соответствует теоретическому прогнозу. Это подтверждает репрезентативность собранного корпуса и корректность работы токенизатора.
+
+% ===================================================================
+\section{Лабораторная работа №4. Стемминг}
+% ===================================================================
+
+\subsection{Задание}
+
+Реализовать алгоритм стемминга для нормализации токенов корпуса. Стеммер должен приводить словоформы к общей основе, уменьшая словарь и повышая качество последующего поиска.
+
+\subsection{Краткое описание метода}
+
+Реализован \textbf{алгоритм Портера} для английского языка на C++ без использования STL. Алгоритм состоит из пяти последовательно применяемых шагов:
+
+\begin{description}
+    \item[Шаг 1a] Удаление окончания множественного числа: \texttt{sses} → \texttt{ss}, \texttt{ies} → \texttt{i}, \texttt{s} → $\varepsilon$.
+    \item[Шаг 1b] Удаление суффиксов прошедшего времени и причастий: \texttt{eed} → \texttt{ee} (при $m > 0$), \texttt{ed}/\texttt{ing} → $\varepsilon$ (при наличии гласной в основе), с корректировкой результата.
+    \item[Шаг 1c] Замена финального \texttt{y} → \texttt{i} при наличии гласной в основе.
+    \item[Шаги 2–3] Замена длинных суффиксов (\texttt{ational} → \texttt{ate}, \texttt{ization} → \texttt{ize} и т.д.) при $m > 0$.
+    \item[Шаг 4] Удаление суффиксов (\texttt{ance}, \texttt{ment}, \texttt{ion}, \texttt{ous} и т.д.) при $m > 1$.
+    \item[Шаги 5a–5b] Финальная зачистка: удаление \texttt{e} при $m > 1$ и двойного согласного \texttt{ll}.
+\end{description}
+
+Мера $m$ — количество чередований гласная-согласная в основе слова (VC-пары).
+
+Дополнительно реализована хэш-таблица для сбора частотного словаря стемов без использования STL: хэш-функция Jenkins one-at-a-time, разрешение коллизий методом цепочек, размер таблицы 524\,287 (простое число).
+
+\subsection{Журнал выполнения}
+
+\begin{enumerate}
+    \item Написан и скомпилирован \texttt{cpp/stemmer.cpp} — полная реализация алгоритма Портера.
+    \item Запущена обработка директории с \texttt{.tok}-файлами:
+\begin{lstlisting}
+./cpp/stemmer data/tokenized/tokens data/stemmed
+\end{lstlisting}
+    \item Стеммер обработал 45\,435 файлов, формируя для каждого файл \texttt{.stm} с одним стемом на строку.
+    \item Сформированы \texttt{data/stemmed/freq\_stemmed.txt} и \texttt{data/stemmed/stats\_stemmed.txt}.
+\end{enumerate}
+
+\subsection{Результаты}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{lr}
+        \toprule
+        Параметр & Значение \\
+        \midrule
+        Обработано файлов & 45\,435 \\
+        Всего стемов & 19\,711\,862 \\
+        Уникальных стемов & 271\,426 \\
+        Средняя длина стема & 4.97 символов \\
+        \bottomrule
+    \end{tabular}
+    \caption{Статистика стемминга}
+\end{table}
+
+Стемминг сократил словарь с 304\,345 уникальных токенов до 271\,426 уникальных стемов — \textbf{уменьшение на 10.8\%}. Примеры нормализации:
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{ll}
+        \toprule
+        Исходная форма & Стем \\
+        \midrule
+        learning, learned, learns & learn \\
+        networks, networking & network \\
+        generalization & general \\
+        optimization & optim \\
+        transformers & transform \\
+        \bottomrule
+    \end{tabular}
+    \caption{Примеры стемминга алгоритмом Портера}
+\end{table}
+
+\subsection{Выводы}
+
+Алгоритм Портера успешно нормализовал все 19,7 млн токенов корпуса, сократив словарь на 10.8\%. Реализация без STL на чистом C++ продемонстрировала высокую производительность. Хэш-таблица на основе функции Jenkins one-at-a-time обеспечила $O(1)$ усреднённый доступ при сборе частотной статистики.
+
+% ===================================================================
+\section{Лабораторная работа №5. Построение булевого индекса}
+% ===================================================================
+
+\subsection{Задание}
+
+Построить инвертированный индекс для всего корпуса. Индекс должен отображать каждый уникальный стем на список документов, в которых он встречается (posting list). Сохранить индекс в бинарном файле.
+
+\subsection{Краткое описание метода}
+
+Индексатор реализован на C++ без STL. Для хранения индекса разработан собственный бинарный формат \textbf{SIDX}.
+
+\textbf{Структура файла SIDX:}
+
+\begin{enumerate}
+    \item \textbf{Заголовок} (\texttt{SidxHeader}, 36 байт):
+        \begin{itemize}
+            \item \texttt{magic[4]} = \texttt{"SIDX"}
+            \item \texttt{version} (uint32)
+            \item \texttt{num\_terms} (uint32) — количество термов
+            \item \texttt{num\_docs} (uint32) — количество документов
+            \item \texttt{dict\_offset} (uint64) — смещение словаря
+            \item \texttt{postings\_offset} (uint64) — смещение постингов
+            \item \texttt{forward\_offset} (uint64) — смещение прямого индекса
+        \end{itemize}
+    \item \textbf{Словарь}: для каждого терма — \texttt{term\_len} (2 байта) + \texttt{term} (var) + \texttt{hash} (4 байта) + \texttt{df} (4 байта) + \texttt{posting\_offset} (8 байт).
+    \item \textbf{Постинговые списки}: \texttt{count} (4 байта) + отсортированный массив \texttt{doc\_id} (uint32).
+    \item \textbf{Прямой индекс}: для каждого документа — \texttt{doc\_id} (4 байта) + \texttt{url\_len} (2) + \texttt{url} + \texttt{title\_len} (2) + \texttt{title}.
+\end{enumerate}
+
+Хэш-функция для словаря — \textbf{Jenkins one-at-a-time}. Постинговые списки отсортированы для эффективного пересечения (AND) и объединения (OR). Для предотвращения дублей doc\_id в одном документе используется локальная хэш-таблица \texttt{seen}.
+
+\subsection{Журнал выполнения}
+
+\begin{enumerate}
+    \item Написан \texttt{cpp/indexer.cpp} со структурами \texttt{TermPostings}, \texttt{DocInfo}, \texttt{FileList}.
+    \item Реализован двухпроходный алгоритм: первый проход — сбор постингов и метаданных, второй — запись корректных смещений обратно в заголовки словаря.
+    \item Запущена индексация:
+\begin{lstlisting}
+./cpp/indexer data/stemmed/stemmed data/extracted index.sidx
+\end{lstlisting}
+    \item Индексатор обработал 45\,435 документов, выдав прогресс каждые 1\,000 файлов.
+\end{enumerate}
+
+\subsection{Результаты}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{lr}
+        \toprule
+        Параметр & Значение \\
+        \midrule
+        Документов проиндексировано & 45\,435 \\
+        Уникальных термов & 271\,426 \\
+        Средняя длина терма & 4.97 символов \\
+        Размер файла индекса & $\approx 43$ МБ \\
+        Время построения & $\approx 26$ сек \\
+        \bottomrule
+    \end{tabular}
+    \caption{Статистика построения индекса}
+\end{table}
+
+\subsection{Выводы}
+
+Бинарный инвертированный индекс в формате SIDX успешно построен для корпуса из 45\,435 документов. Компактный бинарный формат обеспечил размер файла около 43 МБ при 271\,426 термах. Хранение хэша терма прямо в словаре ускоряет поиск. Отсортированные постинговые списки позволяют выполнять операции пересечения и объединения за $O(n_1 + n_2)$.
+
+% ===================================================================
+\section{Лабораторная работа №6. Булев поиск}
+% ===================================================================
+
+\subsection{Задание}
+
+Реализовать систему булева поиска по построенному индексу. Поисковая система должна:
+\begin{itemize}
+    \item поддерживать операторы \texttt{\&\&} (И), \texttt{||} (ИЛИ), \texttt{!} (НЕ), скобки;
+    \item поддерживать неявный AND (пробел между словами);
+    \item стеммировать запросные термы перед поиском;
+    \item предоставлять как CLI-, так и веб-интерфейс.
+\end{itemize}
+
+\subsection{Краткое описание метода}
+
+\textbf{CLI-поисковик} реализован на C++ без STL (\texttt{cpp/search.cpp}).
+
+Разбор запроса выполняется \textbf{рекурсивным спуском} через четыре взаимно рекурсивные функции:
+
+\begin{itemize}
+    \item \texttt{parse\_or\_expr} — обрабатывает оператор \texttt{||};
+    \item \texttt{parse\_and\_expr} — обрабатывает \texttt{\&\&} и неявный AND;
+    \item \texttt{parse\_not\_expr} — обрабатывает \texttt{!};
+    \item \texttt{parse\_atom} — читает один терм или скобочное выражение.
+\end{itemize}
+
+Каждая функция возвращает \texttt{DynArray} с отсортированным списком совпавших \texttt{doc\_id}. Операции пересечения, объединения и разности реализованы алгоритмом слияния двух отсортированных массивов за $O(n_1 + n_2)$.
+
+Перед поиском каждый терм запроса стеммируется встроенной инлайн-версией алгоритма Портера (шаги 1a–5b), совпадающей по логике с \texttt{stemmer.cpp}.
+
+\textbf{Веб-интерфейс} реализован на FastAPI (\texttt{web/server.py}). При получении запроса сервер запускает \texttt{./cpp/search} через \texttt{subprocess}, парсит вывод и передаёт результаты в HTML-шаблоны. Реализована пагинация (50 результатов на страницу).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{screenshots/web_search_form.png}
+    \caption{Веб-интерфейс: форма поиска}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{screenshots/web_search_results.png}
+    \caption{Веб-интерфейс: результаты поиска по запросу «deep learning»}
+\end{figure}
+
+\subsection{Журнал выполнения}
+
+\begin{enumerate}
+    \item Написан \texttt{cpp/search.cpp}: загрузка индекса в память (\texttt{LoadedIndex}), парсер запросов, главный цикл stdin.
+    \item Реализован \texttt{web/server.py} на FastAPI с двумя маршрутами: \texttt{GET /} и \texttt{GET /search?q=\&page=}.
+    \item Проведено тестирование CLI-поиска:
+\begin{lstlisting}
+printf "deep learning && neural network\ntransformer && attention\nneural !network\n(reinforcement || supervised) learning\n" \
+  | ./cpp/search index.sidx --limit 5
+\end{lstlisting}
+    \item Проверена корректность стемминга запросных термов: \texttt{learning} → \texttt{learn}, \texttt{networks} → \texttt{network}.
+    \item Запущен веб-сервер, проверены маршруты поиска и пагинации.
+\end{enumerate}
+
+\subsection{Результаты}
+
+Результаты выполнения тестовых запросов через CLI:
+
+\begin{lstlisting}
+QUERY: deep learning && neural network
+RESULTS: 695 total
+Efficient Neural Architecture Search via Parameter Sharing
+        https://arxiv.org/abs/1802.03268
+An Image is Worth 16x16 Words: Transformers for Image Recognition
+        https://arxiv.org/abs/2010.11929
+...
+
+QUERY: transformer && attention
+RESULTS: 520 total
+Attention Is All You Need
+        https://arxiv.org/abs/1706.03762
+BERT: Pre-training of Deep Bidirectional Transformers
+        https://arxiv.org/abs/1810.04805
+...
+
+QUERY: neural !network
+RESULTS: 3074 total
+
+QUERY: (reinforcement || supervised) learning
+RESULTS: 3381 total
+\end{lstlisting}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{lr}
+        \toprule
+        Запрос & Результатов \\
+        \midrule
+        \texttt{deep learning \&\& neural network} & 695 \\
+        \texttt{transformer \&\& attention} & 520 \\
+        \texttt{neural !network} & 3\,074 \\
+        \texttt{(reinforcement || supervised) learning} & 3\,381 \\
+        \bottomrule
+    \end{tabular}
+    \caption{Результаты тестовых поисковых запросов}
+\end{table}
+
+\subsection{Выводы}
+
+Реализован полнофункциональный булев поисковик с поддержкой операторов AND, OR, NOT и скобочных выражений. Рекурсивный спуск обеспечивает корректный приоритет операторов. Загрузка индекса в RAM и операции слияния отсортированных списков обеспечивают субсекундное время отклика для всех тестовых запросов. Веб-интерфейс на FastAPI предоставляет удобный браузерный доступ к поисковой системе с пагинацией результатов.
+
+\end{document}
